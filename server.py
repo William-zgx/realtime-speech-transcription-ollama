@@ -129,6 +129,58 @@ def polish_text_with_ollama(raw_text: str, language: str | None) -> tuple[str, s
             return raw_text, f"Ollama polishing skipped: {exc}"
 
 
+def polish_full_text_with_ollama(raw_text: str, language: str | None) -> tuple[str, str | None]:
+    prompt = f"""你是一个实时语音转写后的全文整理助手。
+
+下面是一整段已经转写完成的文本，请你基于整体语义做最终理顺。
+
+请严格遵守下面规则：
+1. 可以基于整段上下文调整句子衔接、断句和标点，让整段更顺。
+2. 可以删除明显重复、口头赘词和不影响语义的语气词。
+3. 允许修正明显错别字和不自然的转写表达。
+4. 不要补充原文没有说过的事实，不要扩写内容。
+5. 不要改变原始意思，不要把口语改写得过于书面。
+6. 只返回最终整理后的全文，不要解释。
+
+目标语言：{language or OLLAMA_POLISH_LANGUAGE}
+
+全文原始转写：
+{raw_text}
+"""
+    payload = json.dumps(
+        {
+            "model": OLLAMA_MODEL,
+            "stream": False,
+            "options": {
+                "temperature": 0.1,
+            },
+            "prompt": prompt,
+        }
+    ).encode("utf-8")
+    req = request.Request(
+        f"{OLLAMA_BASE_URL}/api/generate",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    with _OLLAMA_LOCK:
+        try:
+            with request.urlopen(req, timeout=180) as response:
+                body = json.loads(response.read().decode("utf-8"))
+                polished = (body.get("response") or "").strip()
+                if not polished:
+                    return raw_text, "Ollama returned an empty full-text response, so the current text was kept."
+                return polished, None
+        except error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="ignore")
+            LOGGER.warning("Ollama HTTP error during final polish: %s %s", exc.code, detail)
+            return raw_text, f"Ollama final polish failed with HTTP {exc.code}. Current text returned instead."
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("Ollama final polish skipped: %s", exc)
+            return raw_text, f"Ollama final polish skipped: {exc}"
+
+
 class RealtimeAsrManager:
     def __init__(self) -> None:
         self.paths = resolve_realtime_model_paths()
@@ -332,12 +384,35 @@ class RealtimeSession:
                 if exc:
                     LOGGER.warning("Polish task failed: %s", exc)
 
+        current_polished_text = self.combined_polished_text() or "\n".join(self.raw_segments).strip()
+        final_polished_text = current_polished_text
+        final_warning = None
+        if current_polished_text:
+            await self.send_json(
+                {
+                    "type": "full-polish-started",
+                    "text": current_polished_text,
+                }
+            )
+            final_polished_text, final_warning = await asyncio.to_thread(
+                polish_full_text_with_ollama,
+                "\n".join(self.raw_segments).strip(),
+                OLLAMA_POLISH_LANGUAGE,
+            )
+            await self.send_json(
+                {
+                    "type": "full-polish-complete",
+                    "text": final_polished_text,
+                    "warning": final_warning,
+                }
+            )
+
         await self.send_json(
             {
                 "type": "session-complete",
                 "fullRawText": "\n".join(self.raw_segments),
-                "fullPolishedText": self.combined_polished_text(),
-                "warning": warning,
+                "fullPolishedText": final_polished_text,
+                "warning": final_warning or warning,
             }
         )
 

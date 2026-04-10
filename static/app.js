@@ -9,6 +9,8 @@ const liveText = document.getElementById("liveText");
 const finalRawText = document.getElementById("finalRawText");
 const polishedText = document.getElementById("polishedText");
 const healthLine = document.getElementById("healthLine");
+const segmentsCount = document.getElementById("segmentsCount");
+const polishedCount = document.getElementById("polishedCount");
 
 let socket = null;
 let mediaStream = null;
@@ -20,6 +22,7 @@ let pendingReadyResolve = null;
 let finalizedSegments = [];
 let polishedSegments = new Map();
 let healthReady = false;
+let fullPolishInProgress = false;
 
 function setMessage(text, isError = false) {
   message.textContent = text;
@@ -29,6 +32,7 @@ function setMessage(text, isError = false) {
 function setConnectionState(text, tone = "idle") {
   connectionState.textContent = text;
   connectionState.dataset.tone = tone;
+  document.body.dataset.state = tone;
 }
 
 function updateTranscriptViews() {
@@ -40,8 +44,12 @@ function updateTranscriptViews() {
     .trim();
 
   finalRawText.textContent = finalText || "等待第一句完成";
-  polishedText.textContent = polished || "句子结束后会由 Gemma 自动整理";
-  copyButton.disabled = !polished;
+  if (!fullPolishInProgress) {
+    polishedText.textContent = polished || "句子结束后会由 Gemma 自动整理";
+  }
+  copyButton.disabled = !(polishedText.textContent || "").trim() || polishedText.textContent === "句子结束后会由 Gemma 自动整理";
+  segmentsCount.textContent = String(finalizedSegments.length);
+  polishedCount.textContent = String(polishedSegments.size);
 }
 
 function resetSessionView() {
@@ -51,6 +59,9 @@ function resetSessionView() {
   finalRawText.textContent = "等待第一句完成";
   polishedText.textContent = "句子结束后会由 Gemma 自动整理";
   copyButton.disabled = true;
+  segmentsCount.textContent = "0";
+  polishedCount.textContent = "0";
+  fullPolishInProgress = false;
 }
 
 function setControls(isRecording) {
@@ -144,9 +155,30 @@ function handleSocketMessage(event) {
       recorderState.textContent = "音频采集已结束，正在等待 Gemma 完成最后整理...";
       setMessage("录音已经停止，Gemma 正在整理最后结果。");
       break;
+    case "full-polish-started":
+      fullPolishInProgress = true;
+      polishedText.textContent = payload.text || polishedText.textContent;
+      copyButton.disabled = true;
+      recorderState.textContent = "逐句整理已完成，Gemma 正在根据整体语义做最后理顺...";
+      setMessage("Gemma 正在结合全文上下文做最后理顺。");
+      break;
+    case "full-polish-complete":
+      fullPolishInProgress = false;
+      polishedText.textContent = payload.text || polishedText.textContent;
+      copyButton.disabled = !polishedText.textContent.trim();
+      if (payload.warning) {
+        setMessage(payload.warning);
+      } else {
+        setMessage("全文理顺已经完成。");
+      }
+      break;
     case "session-complete":
       setConnectionState("本轮转写已结束", "idle");
       recorderState.textContent = "你可以再次开始实时转写。";
+      if (payload.fullPolishedText) {
+        polishedText.textContent = payload.fullPolishedText;
+      }
+      copyButton.disabled = !polishedText.textContent.trim();
       if (payload.warning) {
         setMessage(payload.warning);
       } else if (!finalizedSegments.length) {

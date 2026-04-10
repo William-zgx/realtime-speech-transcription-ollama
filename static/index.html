@@ -3,21 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>正式实时语音转写</title>
+    <title>实时语音转写</title>
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
     <main class="page">
       <section class="hero">
         <div class="hero-topline">
-          <p class="eyebrow">Formal Realtime Transcription</p>
+          <p class="eyebrow">Realtime Speech Transcription</p>
           <span id="connectionState" class="state-pill" data-tone="idle">等待启动</span>
         </div>
         <h1>网页端边说边出字，句末再交给 Gemma 做整理</h1>
         <p class="hero-copy">
-          这版是正式实时方案：浏览器通过 <code>AudioWorklet</code> 持续发送 PCM 音频流，
-          服务端用 <code>sherpa-onnx streaming zipformer</code> 实时识别，再在句子结束时交给
-          <code>gemma4:e4b</code> 做补标点和口语清洗。
+          浏览器实时传音频，服务端即时识别，录音结束后再做一次全文理顺。
         </p>
         <div class="status-grid">
           <div class="status-card">
@@ -30,12 +28,29 @@
           </div>
           <div class="status-card">
             <span class="status-label">当前说明</span>
-            <strong>默认接入中文实时模型</strong>
+            <strong>默认中文实时模型</strong>
           </div>
         </div>
       </section>
 
       <section class="panel controls">
+        <div class="panel-heading">
+          <div>
+            <h2>实时录音控制台</h2>
+            <p class="panel-copy">点击开始后直接说话，停顿约 0.9 秒会自动切句并触发 Gemma 整理。</p>
+          </div>
+          <div class="stats-inline">
+            <div class="stat-chip">
+              <span>已确认句子</span>
+              <strong id="segmentsCount">0</strong>
+            </div>
+            <div class="stat-chip">
+              <span>已整理段落</span>
+              <strong id="polishedCount">0</strong>
+            </div>
+          </div>
+        </div>
+
         <div class="button-row">
           <button id="startButton" class="primary-button" type="button" disabled>开始实时转写</button>
           <button id="stopButton" class="secondary-button" type="button" disabled>停止并整理</button>
@@ -43,8 +58,15 @@
           <button id="copyButton" class="ghost-button" type="button" disabled>复制整理全文</button>
         </div>
 
-        <div id="recorderState" class="hint">
-          点击开始后直接说话，停顿约 0.9 秒会自动切句并触发 Gemma 整理。
+        <div class="meta-grid">
+          <article class="meta-card">
+            <span class="meta-label">当前状态</span>
+            <strong id="recorderState">点击开始后直接说话，停顿约 0.9 秒会自动切句并触发 Gemma 整理。</strong>
+          </article>
+          <article class="meta-card">
+            <span class="meta-label">系统提示</span>
+            <strong id="message">等待音频输入</strong>
+          </article>
         </div>
         <div id="healthLine" class="subtle-line">正在检查实时模型状态...</div>
       </section>
@@ -52,7 +74,7 @@
       <section class="panel transcript-panel">
         <div class="result-header">
           <h2>实时字幕</h2>
-          <div id="message" class="message">等待音频输入</div>
+          <p class="result-copy">左侧显示临时字幕，中间保留确认后的原始句子，右侧展示 Gemma 整理结果。</p>
         </div>
         <div class="result-grid realtime-grid">
           <article class="result-card live-card">
