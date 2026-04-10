@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>正式实时语音转写</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <section class="hero">
+        <div class="hero-topline">
+          <p class="eyebrow">Formal Realtime Transcription</p>
+          <span id="connectionState" class="state-pill" data-tone="idle">等待启动</span>
+        </div>
+        <h1>网页端边说边出字，句末再交给 Gemma 做整理</h1>
+        <p class="hero-copy">
+          这版是正式实时方案：浏览器通过 <code>AudioWorklet</code> 持续发送 PCM 音频流，
+          服务端用 <code>sherpa-onnx streaming zipformer</code> 实时识别，再在句子结束时交给
+          <code>gemma4:e4b</code> 做补标点和口语清洗。
+        </p>
+        <div class="status-grid">
+          <div class="status-card">
+            <span class="status-label">流式识别</span>
+            <strong>sherpa-onnx / zipformer</strong>
+          </div>
+          <div class="status-card">
+            <span class="status-label">句末整理</span>
+            <strong>Ollama / gemma4:e4b</strong>
+          </div>
+          <div class="status-card">
+            <span class="status-label">当前说明</span>
+            <strong>默认接入中文实时模型</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel controls">
+        <div class="button-row">
+          <button id="startButton" class="primary-button" type="button" disabled>开始实时转写</button>
+          <button id="stopButton" class="secondary-button" type="button" disabled>停止并整理</button>
+          <button id="clearButton" class="ghost-button" type="button">清空结果</button>
+          <button id="copyButton" class="ghost-button" type="button" disabled>复制整理全文</button>
+        </div>
+
+        <div id="recorderState" class="hint">
+          点击开始后直接说话，停顿约 0.9 秒会自动切句并触发 Gemma 整理。
+        </div>
+        <div id="healthLine" class="subtle-line">正在检查实时模型状态...</div>
+      </section>
+
+      <section class="panel transcript-panel">
+        <div class="result-header">
+          <h2>实时字幕</h2>
+          <div id="message" class="message">等待音频输入</div>
+        </div>
+        <div class="result-grid realtime-grid">
+          <article class="result-card live-card">
+            <h3>临时字幕</h3>
+            <pre id="liveText">开始说话后，这里会实时刷新临时字幕</pre>
+          </article>
+          <article class="result-card">
+            <h3>已确认原始句子</h3>
+            <pre id="finalRawText">等待第一句完成</pre>
+          </article>
+          <article class="result-card polished">
+            <h3>Gemma 整理后</h3>
+            <pre id="polishedText">句子结束后会由 Gemma 自动整理</pre>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>
